@@ -22,11 +22,14 @@ protocol so the embedding model's lift over plain graph queries is quantified:
 common-neighbors, Adamic-Adar, destination-degree (popularity), and random.
 
 IMPORTANT (honesty / limitations):
-    Knowledge-graph embeddings here are *transductive*: the embeddings were
-    trained over the full graph, so held-out test edges were visible during
-    representation learning (this is standard for ComplEx/TransE-style KGE).
-    Absolute numbers should be read in that light; the structural baselines are
-    run under the same protocol so relative comparisons remain fair.
+    These metrics are TRANSDUCTIVE RECONSTRUCTION, not generalization to unseen
+    links. The frozen embeddings in nkb_rgcn_embeddings.pt were produced by a
+    forward pass on the full NKB graph, so every scored positive edge was visible
+    during representation learning. Public scoring (this module) does *not*
+    re-run R-GCN message passing on the evaluation split; it applies MLP/cosine
+    to those frozen vectors. Do not report ROC-AUC / AP from this protocol as
+    held-out unseen-link performance. Structural baselines share the same
+    protocol so relative comparisons remain fair.
 
 All randomness is seeded for reproducibility.
 

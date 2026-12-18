@@ -23,8 +23,10 @@ Outputs (under results/evaluation/ by default):
     - fig_calibration.png            reliability curve (cosine + mlp)
     - fig_score_separation.png       pos vs neg score distributions
 
-This is a TRANSDUCTIVE evaluation of learned embeddings (see module docstring
-in src/gnn/evaluation.py); baselines share the protocol so comparisons are fair.
+This is TRANSDUCTIVE RECONSTRUCTION of learned embeddings (see module
+docstring in src/gnn/evaluation.py): scored positives were visible during
+representation learning. Do not report these AUC/AP values as held-out
+unseen-link generalization. Baselines share the protocol so comparisons are fair.
 """
 
 import argparse
@@ -187,8 +189,10 @@ def write_summary_md(path, config, env, results, agg, scorer_names, calib):
         "embedding cosine similarity (used for the paper's material-assay table); "
         "plus conventional-graph baselines (`common_neighbors`, `adamic_adar`, "
         "`degree`, `random`).\n"
-        "- **Setting:** TRANSDUCTIVE (embeddings trained over the full graph, "
-        "standard for KG embeddings). Baselines share the protocol.\n"
+        "- **Setting:** TRANSDUCTIVE RECONSTRUCTION (embeddings trained and "
+        "extracted over the full graph; scored positives were visible during "
+        "representation learning). **Not** a test of unseen-link generalization. "
+        "Baselines share the protocol.\n"
         "- **CIs:** 95% via stratified bootstrap "
         f"({config['n_boot']} resamples).\n"
     )
@@ -232,8 +236,10 @@ def write_summary_md(path, config, env, results, agg, scorer_names, calib):
 
     lines.append("\n## Limitations\n")
     lines.append(
-        "- Transductive setting: absolute AUC/AP are optimistic vs. a fully "
-        "inductive split; report relative gains over baselines.\n"
+        "- Transductive reconstruction: absolute AUC/AP measure separation of "
+        "observed vs type-matched non-edges given embeddings that already saw "
+        "those positives. They are **not** held-out unseen-link scores; report "
+        "relative gains over baselines, not generalization.\n"
         "- The graph has **no direct material->assay edges**; the paper's "
         "material-assay predictions rely on `cosine` similarity, whose "
         "link-prediction quality is quantified here on the relations that do "

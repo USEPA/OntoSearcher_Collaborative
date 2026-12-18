@@ -17,7 +17,9 @@ Alternatively generate the CSV on a machine where PyTorch runs (e.g. cluster, Co
 This skips torch entirely and only writes the summary from the existing CSV.
 
 Outputs:
-  - high_confidence_material_assay_pairs.csv  (unless --csv given); default 156 pairs, ranked by score, sampled across materials
+  - high_confidence_material_assay_pairs.csv  (unless --csv given); default
+    top 156 pairs (output cap, not an exhaustive count), ranked by score,
+    sampled across materials; default threshold 0.98 on rescaled cosine
   - prediction_section_summary.txt
 """
 
@@ -232,6 +234,11 @@ def run_material_assay_predictions(threshold=0.98, max_pairs_cap=200_000, batch_
         if (start // batch_size) % 50 == 0 and start > 0:
             print(f"   Processed {start + len(batch)}, above threshold so far: {len(scores)}")
 
+    # Count BEFORE the output cap. The manuscript needs how many of the sampled
+    # pairs clear the threshold, not just the 156 that get written out.
+    n_above_threshold = len(scores)
+    print(f"Pairs at or above {threshold} before the top-{top_k} cap: {n_above_threshold} of {len(candidates)} scored")
+
     # Keep top_k by score; if diversifying, cap pairs per material so output spans many materials
     scores.sort(key=lambda x: x[2], reverse=True)
     if diversify_across_materials and top_k > 0 and scores:
@@ -258,7 +265,10 @@ def run_material_assay_predictions(threshold=0.98, max_pairs_cap=200_000, batch_
 
     rows = [{"material_idx": i, "assay_idx": j, "probability": p, "similarity_score": p, "rank": r}
             for r, (i, j, p) in enumerate(scores, start=1)]
-    return __import__("pandas").DataFrame(rows)
+    df = __import__("pandas").DataFrame(rows)
+    df.attrs["n_scored"] = len(candidates)
+    df.attrs["n_above_threshold"] = n_above_threshold
+    return df
 
 
 def add_uris_and_labels(df, rdf_path=None, networkx_path=None):
@@ -303,7 +313,7 @@ def main():
     parser.add_argument("--csv", type=str, default=None, help="Use this existing CSV instead of loading torch (avoids segfault if torch.load crashes).")
     parser.add_argument("--max-pairs", type=int, default=200_000, help="Max non-existing pairs to score (default 200000).")
     parser.add_argument("--threshold", type=float, default=0.98, help="Min probability to count (default 0.98; cos_sim >= 0.96).")
-    parser.add_argument("--top-k", type=int, default=156, help="Max high-confidence pairs to output (default 156, paper number).")
+    parser.add_argument("--top-k", type=int, default=156, help="Output cap: max pairs to write (default 156). Not an exhaustive count of pairs above threshold.")
     parser.add_argument("--no-diversify", action="store_true", help="Do not cap pairs per material; take top-k by score only (may repeat same material).")
     parser.add_argument("--rdf", type=str, default=None, help="RDF .ttl file for labels (default: mappings/NKB_RDF_V3.ttl or any .ttl in mappings/). Use --no-labels to skip.")
     parser.add_argument("--no-labels", action="store_true", help="Do not add URI/label columns (use indices only).")
@@ -313,6 +323,8 @@ def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     threshold = args.threshold
     df = __import__("pandas").DataFrame()
+    n_scored = None
+    n_above = None
 
     if args.csv:
         if not os.path.isfile(args.csv):
@@ -334,6 +346,8 @@ def main():
             print(f"Wrote {out_csv} ({len(df)} rows)")
     else:
         df = run_material_assay_predictions(threshold=threshold, max_pairs_cap=args.max_pairs, batch_size=2000, top_k=args.top_k, diversify_across_materials=not args.no_diversify)
+        n_scored = df.attrs.get("n_scored")
+        n_above = df.attrs.get("n_above_threshold")
         out_csv = os.path.join(OUTPUT_DIR, "high_confidence_material_assay_pairs.csv")
         if not df.empty:
             if not args.no_labels:
@@ -351,7 +365,13 @@ def main():
         f.write("PREDICTION SECTION: REPRODUCIBILITY AND METHODS\n")
         f.write("=" * 60 + "\n\n")
         f.write("1) HIGH-CONFIDENCE MATERIAL–ASSAY PAIRS (NON-EXISTING RELATIONSHIPS)\n")
-        f.write("   Count (score > {threshold}): {n_pairs} (target 156; capped at top-k, diversified across materials).\n")
+        if n_above is not None:
+            f.write(f"   Of {n_scored:,} sampled pairs, {n_above:,} scored >= {threshold} "
+                    f"({100.0 * n_above / n_scored:.2f}%). The CSV keeps the top {n_pairs} "
+                    f"of those, spread across materials.\n")
+        else:
+            f.write(f"   Rows written: {n_pairs} (loaded from an existing CSV, so the "
+                    f"pre-cap count of pairs >= {threshold} is not available).\n")
         f.write("   Reproduce: python scripts/paper_prediction_report.py (uses embeddings only, no RDF).\n")
         f.write("   Output: high_confidence_material_assay_pairs.csv (material_idx, assay_idx, probability, similarity_score, rank, URIs, labels).\n\n")
         f.write("   What the score means: The 'probability' / 'similarity_score' column is embedding cosine similarity\n")
